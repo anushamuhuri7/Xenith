@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Xenith</string>
+    <string name="app_tagline">45/23 Rhythm</string>
+
+    <string name="home_headline">Focus in deliberate waves.</string>
+    <string name="home_subheadline">Track distracting apps continuously, honor your recovery window, and protect deep sleep.</string>
+
+    <string name="section_rhythm_defaults">Active Rhythm Defaults</string>
+    <string name="metric_active_label">Active Limit</string>
+    <string name="metric_active_value">%1$d min</string>
+    <string name="metric_rest_label">Enforced Rest</string>
+    <string name="metric_rest_value">%1$d min</string>
+    <string name="metric_grace_label">Exit Grace</string>
+    <string name="metric_grace_value">%1$d sec</string>
+    <string name="metric_sleep_label">Sleep Window</string>
+    <string name="metric_sleep_value">%1$s – %2$s</string>
+
+    <string name="section_domain_state">Session State Machine</string>
+    <string name="state_idle">Idle</string>
+    <string name="state_tracking_active">Tracking Active</string>
+    <string name="state_rest_enforced">Rest Enforced</string>
+    <string name="state_sleep_window_locked">Sleep Window Locked</string>
+    <string name="state_current_label">Current State</string>
+
+    <string name="section_rules">Core Rhythm Rules</string>
+    <string name="rule_switch_apps">Switching directly between two distracting apps preserves the continuous timer.</string>
+    <string name="rule_grace_window">Exits under %1$d seconds pause the timer; longer exits or screen-off reset it.</string>
+    <string name="rule_override">Emergency override requires intentional hold friction and logs an accountability event.</string>
+    <string name="rule_sleep_split">Cross-midnight sleep windows are split accurately across local calendar dates.</string>
+
+    <string name="section_readiness">Day 1 Foundation</string>
+    <string name="readiness_domain">Pure Kotlin domain engine with zero Android dependencies.</string>
+    <string name="readiness_edge_to_edge">Edge-to-edge Material 3 theme with safeDrawing insets.</string>
+    <string name="readiness_adaptive">Adaptive layout supporting phones and 600dp+ large screens.</string>
+    <string name="readiness_debug_overrides">Debug override mode active</string>
+
+    <string name="mascot_content_description">Xenith minimalist razorbill emblem</string>
+    <string name="time_format_hhmm">%1$02d:%2$02d</string>
+</resources>
