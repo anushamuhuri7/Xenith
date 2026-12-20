@@ -29,12 +29,66 @@
     <string name="rule_override">Emergency override requires intentional hold friction and logs an accountability event.</string>
     <string name="rule_sleep_split">Cross-midnight sleep windows are split accurately across local calendar dates.</string>
 
-    <string name="section_readiness">Day 1 Foundation</string>
-    <string name="readiness_domain">Pure Kotlin domain engine with zero Android dependencies.</string>
-    <string name="readiness_edge_to_edge">Edge-to-edge Material 3 theme with safeDrawing insets.</string>
-    <string name="readiness_adaptive">Adaptive layout supporting phones and 600dp+ large screens.</string>
+    <string name="section_readiness">Day 2 Foundation</string>
+    <string name="readiness_domain">Room database (7 entities), DAOs, and DataStore persistence ready.</string>
+    <string name="readiness_edge_to_edge">Foreground monitoring service with specialUse FGS and monotonic deltas.</string>
+    <string name="readiness_adaptive">Code-animated Canvas mascot overlay with 5s hold-to-override friction.</string>
     <string name="readiness_debug_overrides">Debug override mode active</string>
 
     <string name="mascot_content_description">Xenith minimalist razorbill emblem</string>
     <string name="time_format_hhmm">%1$02d:%2$02d</string>
+
+    <!-- Day 2: Notifications -->
+    <string name="notification_channel_name">Xenith Rhythm Monitor</string>
+    <string name="notification_channel_description">Keeps track of your continuous focus window and enforced rest timer.</string>
+    <string name="notification_title">Xenith · 45/23 Rhythm</string>
+    <string name="notification_status_starting">Monitoring active…</string>
+    <string name="notification_status_tracking">Tracking active · %1$s remaining</string>
+    <string name="notification_status_rest">Rest enforced · %1$s remaining</string>
+    <string name="notification_action_stop">Stop</string>
+
+    <!-- Day 2: Mascot Overlay -->
+    <string name="overlay_title_rest">Time to step back.</string>
+    <string name="overlay_subtitle_rest">You completed 45 minutes continuously. Let your eyes and focus recover.</string>
+    <string name="overlay_title_sleep">Sleep window active.</string>
+    <string name="overlay_subtitle_sleep">Distracting apps stay quiet until your morning window opens.</string>
+    <string name="overlay_title_override_hold">Keep holding to override…</string>
+    <string name="overlay_subtitle_override_hold">An accountability event will be logged if you continue.</string>
+    <string name="overlay_title_override_used">Override logged.</string>
+    <string name="overlay_subtitle_override_used">EMERGENCY_OVERRIDE_USED recorded locally for accountability.</string>
+    <string name="overlay_title_complete">Rest completed.</string>
+    <string name="overlay_subtitle_complete">Great reset. You are ready to return with intent.</string>
+    <string name="overlay_action_return_home">Return Home</string>
+    <string name="overlay_action_done">Done</string>
+    <string name="overlay_override_button">Emergency Override (Hold %1$ds)</string>
+    <string name="overlay_override_holding">Hold %1$ds…</string>
+
+    <!-- Day 2: Controls & Permissions -->
+    <string name="section_permissions">Permissions &amp; Monitoring</string>
+    <string name="perm_usage_access">Usage Access</string>
+    <string name="perm_overlay">Display Over Other Apps</string>
+    <string name="perm_notifications">Notifications</string>
+    <string name="perm_battery">Battery Optimization Settings</string>
+    <string name="perm_health_connect">Health Connect (Optional)</string>
+    <string name="perm_status_granted">Granted</string>
+    <string name="perm_status_missing">Needed</string>
+    <string name="perm_status_available">Available</string>
+    <string name="perm_status_unavailable">Not Installed</string>
+    <string name="action_open_settings">Open</string>
+    <string name="action_grant_notifications">Allow</string>
+    <string name="action_start_monitoring">Start Monitoring Service</string>
+    <string name="action_stop_monitoring">Stop Monitoring Service</string>
+    <string name="monitoring_status_on">Monitoring Enabled</string>
+    <string name="monitoring_status_off">Monitoring Stopped</string>
+
+    <!-- Day 2: Mascot Preview -->
+    <string name="section_mascot_preview">Mascot Animation Preview</string>
+    <string name="mascot_state_rest_enter">Enter</string>
+    <string name="mascot_state_rest_idle">Idle</string>
+    <string name="mascot_state_override_hold">Hold</string>
+    <string name="mascot_state_override_used">Used</string>
+    <string name="mascot_state_sleep">Sleep</string>
+    <string name="mascot_state_complete">Complete</string>
+    <string name="action_launch_overlay_preview">Test System Overlay</string>
+    <string name="overlay_permission_required_hint">Grant Display Over Other Apps permission first to test the system overlay.</string>
 </resources>

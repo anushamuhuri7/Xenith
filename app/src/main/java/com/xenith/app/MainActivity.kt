@@ -1,11 +1,15 @@
 package com.xenith.app
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Canvas
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,30 +30,44 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xenith.app.data.local.XenithPreferences
 import com.xenith.app.domain.ContinuousSessionStateMachine
 import com.xenith.app.domain.RhythmConfig
 import com.xenith.app.domain.SessionState
+import com.xenith.app.system.AppMonitorService
+import com.xenith.app.system.HealthConnectStatus
+import com.xenith.app.system.MascotOverlayController
+import com.xenith.app.system.PermissionHelper
+import com.xenith.app.system.PermissionSnapshot
+import com.xenith.app.ui.mascot.MascotState
+import com.xenith.app.ui.mascot.XenithMascot
 import com.xenith.app.ui.theme.XenithTheme
 
 class MainActivity : ComponentActivity() {
@@ -58,19 +76,71 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             XenithTheme {
-                XenithDay1Screen()
+                XenithDashboardScreen()
             }
         }
     }
 }
 
 @Composable
-fun XenithDay1Screen(
+fun XenithDashboardScreen(
     config: RhythmConfig = AppDefaults.currentRhythmConfig,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val preferences = remember(context) { XenithPreferences(context) }
     val stateMachine = remember(config) { ContinuousSessionStateMachine(config) }
-    val currentState = stateMachine.snapshot.state
+    val monitoringEnabled by preferences.monitoringEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
+
+    var permissions by remember { mutableStateOf(PermissionHelper.snapshot(context)) }
+    var previewMascotState by remember { mutableStateOf(MascotState.REST_IDLE) }
+    var showOverlayHint by remember { mutableStateOf(false) }
+
+    val previewOverlayController = remember(context) {
+        MascotOverlayController(context)
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissions = PermissionHelper.snapshot(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            previewOverlayController.dismiss()
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        permissions = PermissionHelper.snapshot(context)
+    }
+
+    val requestNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            PermissionHelper.openNotificationSettings(context)
+        }
+    }
+
+    val launchOverlayPreview: () -> Unit = {
+        if (PermissionHelper.hasOverlayPermission(context)) {
+            showOverlayHint = false
+            previewOverlayController.show(
+                initialState = previewMascotState,
+                remainingMs = config.restDurationMs,
+                totalDurationMs = config.restDurationMs,
+                overrideHoldDurationMs = config.overrideHoldDurationMs,
+            )
+        } else {
+            showOverlayHint = true
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -104,12 +174,33 @@ fun XenithDay1Screen(
                         ) {
                             HeroHeader()
                             RhythmDefaultsGrid(config = config)
+                            MascotPreviewCard(
+                                selectedState = previewMascotState,
+                                onSelectState = { previewMascotState = it },
+                                onLaunchOverlayPreview = launchOverlayPreview,
+                                showOverlayHint = showOverlayHint,
+                            )
                         }
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
-                            StateMachineCard(currentState = currentState)
+                            PermissionsAndServiceCard(
+                                permissions = permissions,
+                                monitoringEnabled = monitoringEnabled,
+                                onOpenUsageSettings = { PermissionHelper.openUsageAccessSettings(context) },
+                                onOpenOverlaySettings = { PermissionHelper.openOverlaySettings(context) },
+                                onRequestNotifications = requestNotifications,
+                                onOpenBatterySettings = { PermissionHelper.openBatteryOptimizationSettings(context) },
+                                onToggleService = {
+                                    if (monitoringEnabled) {
+                                        AppMonitorService.stop(context)
+                                    } else {
+                                        AppMonitorService.start(context)
+                                    }
+                                },
+                            )
+                            StateMachineCard(currentState = stateMachine.snapshot.state)
                             CoreRulesCard(config = config)
                             FoundationCard()
                         }
@@ -121,7 +212,28 @@ fun XenithDay1Screen(
                     ) {
                         HeroHeader()
                         RhythmDefaultsGrid(config = config)
-                        StateMachineCard(currentState = currentState)
+                        PermissionsAndServiceCard(
+                            permissions = permissions,
+                            monitoringEnabled = monitoringEnabled,
+                            onOpenUsageSettings = { PermissionHelper.openUsageAccessSettings(context) },
+                            onOpenOverlaySettings = { PermissionHelper.openOverlaySettings(context) },
+                            onRequestNotifications = requestNotifications,
+                            onOpenBatterySettings = { PermissionHelper.openBatteryOptimizationSettings(context) },
+                            onToggleService = {
+                                if (monitoringEnabled) {
+                                    AppMonitorService.stop(context)
+                                } else {
+                                    AppMonitorService.start(context)
+                                }
+                            },
+                        )
+                        MascotPreviewCard(
+                            selectedState = previewMascotState,
+                            onSelectState = { previewMascotState = it },
+                            onLaunchOverlayPreview = launchOverlayPreview,
+                            showOverlayHint = showOverlayHint,
+                        )
+                        StateMachineCard(currentState = stateMachine.snapshot.state)
                         CoreRulesCard(config = config)
                         FoundationCard()
                     }
@@ -138,7 +250,10 @@ private fun HeroHeader() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        RazorbillEmblem(modifier = Modifier.size(64.dp))
+        XenithMascot(
+            state = MascotState.REST_IDLE,
+            modifier = Modifier.size(68.dp),
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.app_tagline).uppercase(),
@@ -166,81 +281,232 @@ private fun HeroHeader() {
 }
 
 @Composable
-private fun RazorbillEmblem(modifier: Modifier = Modifier) {
-    val emblemDescription = stringResource(R.string.mascot_content_description)
-    val auraColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-
-    Canvas(
-        modifier = modifier.semantics { contentDescription = emblemDescription },
+private fun PermissionsAndServiceCard(
+    permissions: PermissionSnapshot,
+    monitoringEnabled: Boolean,
+    onOpenUsageSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onToggleService: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        val w = size.width
-        val h = size.height
-        val cx = w * 0.5f
-        val cy = h * 0.46f
-        val headRadius = w * 0.36f
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.section_permissions),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(
+                        if (monitoringEnabled) R.string.monitoring_status_on else R.string.monitoring_status_off,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (monitoringEnabled) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
 
-        drawCircle(
-            color = auraColor,
-            radius = w * 0.48f,
-            center = Offset(cx, cy),
-        )
+            PermissionRow(
+                title = stringResource(R.string.perm_usage_access),
+                statusText = stringResource(
+                    if (permissions.usageStatsGranted) R.string.perm_status_granted else R.string.perm_status_missing,
+                ),
+                isPositive = permissions.usageStatsGranted,
+                actionLabel = stringResource(R.string.action_open_settings),
+                onAction = onOpenUsageSettings,
+            )
+            PermissionRow(
+                title = stringResource(R.string.perm_overlay),
+                statusText = stringResource(
+                    if (permissions.overlayGranted) R.string.perm_status_granted else R.string.perm_status_missing,
+                ),
+                isPositive = permissions.overlayGranted,
+                actionLabel = stringResource(R.string.action_open_settings),
+                onAction = onOpenOverlaySettings,
+            )
+            PermissionRow(
+                title = stringResource(R.string.perm_notifications),
+                statusText = stringResource(
+                    if (permissions.notificationsGranted) R.string.perm_status_granted else R.string.perm_status_missing,
+                ),
+                isPositive = permissions.notificationsGranted,
+                actionLabel = stringResource(R.string.action_grant_notifications),
+                onAction = onRequestNotifications,
+            )
+            PermissionRow(
+                title = stringResource(R.string.perm_battery),
+                statusText = stringResource(
+                    if (permissions.batteryOptimizationIgnored) R.string.perm_status_granted else R.string.perm_status_missing,
+                ),
+                isPositive = permissions.batteryOptimizationIgnored,
+                actionLabel = stringResource(R.string.action_open_settings),
+                onAction = onOpenBatterySettings,
+            )
+            PermissionRow(
+                title = stringResource(R.string.perm_health_connect),
+                statusText = stringResource(
+                    if (permissions.healthConnectStatus == HealthConnectStatus.AVAILABLE) {
+                        R.string.perm_status_available
+                    } else {
+                        R.string.perm_status_unavailable
+                    },
+                ),
+                isPositive = permissions.healthConnectStatus == HealthConnectStatus.AVAILABLE,
+                actionLabel = null,
+                onAction = null,
+            )
 
-        val beakSilhouette = Path().apply {
-            moveTo(cx - headRadius * 0.58f, cy + headRadius * 0.46f)
-            lineTo(cx, h * 0.90f)
-            lineTo(cx + headRadius * 0.58f, cy + headRadius * 0.46f)
-            close()
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onToggleService,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (monitoringEnabled) R.string.action_stop_monitoring else R.string.action_start_monitoring,
+                    ),
+                )
+            }
         }
-        drawPath(path = beakSilhouette, color = Color(0xFF08080C))
-        drawCircle(
-            color = Color(0xFF08080C),
-            radius = headRadius,
-            center = Offset(cx, cy),
-        )
+    }
+}
 
-        val strokeWidth = w * 0.048f
-        val white = Color(0xFFF7F8FC)
-
-        // 1. V-shaped brow
-        val brow = Path().apply {
-            moveTo(cx - headRadius * 0.68f, cy - headRadius * 0.14f)
-            lineTo(cx - headRadius * 0.28f, cy - headRadius * 0.14f)
-            lineTo(cx, cy + headRadius * 0.06f)
-            lineTo(cx + headRadius * 0.28f, cy - headRadius * 0.14f)
-            lineTo(cx + headRadius * 0.68f, cy - headRadius * 0.14f)
+@Composable
+private fun PermissionRow(
+    title: String,
+    statusText: String,
+    isPositive: Boolean,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isPositive) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
         }
-        drawPath(
-            path = brow,
-            color = white,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-
-        // 2. Two eye dots
-        val eyeRadius = w * 0.036f
-        drawCircle(
-            color = white,
-            radius = eyeRadius,
-            center = Offset(cx - headRadius * 0.40f, cy + headRadius * 0.06f),
-        )
-        drawCircle(
-            color = white,
-            radius = eyeRadius,
-            center = Offset(cx + headRadius * 0.40f, cy + headRadius * 0.06f),
-        )
-
-        // 3. Lower V-beak
-        val beak = Path().apply {
-            moveTo(cx - headRadius * 0.54f, cy + headRadius * 0.36f)
-            lineTo(cx - headRadius * 0.26f, cy + headRadius * 0.66f)
-            lineTo(cx, h * 0.80f)
-            lineTo(cx + headRadius * 0.26f, cy + headRadius * 0.66f)
-            lineTo(cx + headRadius * 0.54f, cy + headRadius * 0.36f)
+        if (actionLabel != null && onAction != null) {
+            TextButton(onClick = onAction) {
+                Text(text = actionLabel)
+            }
         }
-        drawPath(
-            path = beak,
-            color = white,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+    }
+}
+
+@Composable
+private fun MascotPreviewCard(
+    selectedState: MascotState,
+    onSelectState: (MascotState) -> Unit,
+    onLaunchOverlayPreview: () -> Unit,
+    showOverlayHint: Boolean,
+) {
+    val stateLabels = listOf(
+        MascotState.REST_ENTER to stringResource(R.string.mascot_state_rest_enter),
+        MascotState.REST_IDLE to stringResource(R.string.mascot_state_rest_idle),
+        MascotState.OVERRIDE_HOLD to stringResource(R.string.mascot_state_override_hold),
+        MascotState.OVERRIDE_USED to stringResource(R.string.mascot_state_override_used),
+        MascotState.SLEEP to stringResource(R.string.mascot_state_sleep),
+        MascotState.COMPLETE to stringResource(R.string.mascot_state_complete),
+    )
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.section_mascot_preview),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(172.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF0E0F18)),
+                contentAlignment = Alignment.Center,
+            ) {
+                XenithMascot(
+                    state = selectedState,
+                    modifier = Modifier.size(144.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                stateLabels.forEach { (state, label) ->
+                    FilterChip(
+                        selected = selectedState == state,
+                        onClick = { onSelectState(state) },
+                        label = { Text(text = label) },
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onLaunchOverlayPreview,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(text = stringResource(R.string.action_launch_overlay_preview))
+            }
+
+            if (showOverlayHint) {
+                Text(
+                    text = stringResource(R.string.overlay_permission_required_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
     }
 }
 
@@ -496,14 +762,6 @@ private fun FoundationCard() {
 @Composable
 private fun XenithPhonePreview() {
     XenithTheme(darkTheme = true) {
-        XenithDay1Screen()
-    }
-}
-
-@Preview(showBackground = true, widthDp = 840, heightDp = 640)
-@Composable
-private fun XenithTabletPreview() {
-    XenithTheme(darkTheme = true) {
-        XenithDay1Screen()
+        XenithDashboardScreen()
     }
 }
