@@ -78,7 +78,7 @@ private class OverlayComposeOwner :
  * manually, and tears everything down cleanly on [dismiss].
  */
 class MascotOverlayController(
-    private val context: Context,
+    context: Context,
     private val onEmergencyOverrideConfirmed: () -> Unit = {},
     private val onOverlayDismissed: () -> Unit = {},
 ) {
