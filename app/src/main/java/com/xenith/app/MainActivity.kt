@@ -999,7 +999,10 @@ private fun SocialScreen() {
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Xenith Community", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = snapshot?.let { "Hi ${it.me.displayName}!" } ?: "Xenith Community",
+            style = MaterialTheme.typography.headlineSmall,
+        )
         Text("Connect by Xenith ID and share your rhythm stats after accepting a request.", style = MaterialTheme.typography.bodyMedium)
         if (snapshot == null) {
             Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1082,7 +1085,6 @@ private fun CommunityStatsLine(stats: CommunityStats) {
 private fun SettingsScreen() {
     val context = LocalContext.current
     val preferences = remember(context) { XenithPreferences(context) }
-    val db = remember(context) { XenithDatabase.getInstance(context) }
     val scope = rememberCoroutineScope()
     val config by preferences.rhythmConfigFlow.collectAsStateWithLifecycle(initialValue = RhythmConfig.PRODUCTION)
     var activeText by remember(config) { mutableStateOf((config.activeLimitMs / 1000).toString()) }
@@ -1112,18 +1114,13 @@ private fun SettingsScreen() {
             OutlinedButton(onClick = { PermissionHelper.openBatteryOptimizationSettings(context) }) { Text("Battery optimization settings") }
         } }
         if (BuildConfig.DEBUG) Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Debug Controls", style = MaterialTheme.typography.titleMedium)
-            Text(if (config.isProductionDefault) "Production 45 / 23" else "TEST CONFIG ACTIVE", color = if (config.isProductionDefault) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-            Button(onClick = { scope.launch { val c = RhythmConfig.FAST_TEST; AppDefaults.overrideForDebug(c.activeLimitMs, c.restDurationMs, c.gracePeriodMs, c.overrideHoldDurationMs); preferences.saveRhythmConfig(c); message = "15s / 30s test applied" } }, Modifier.fillMaxWidth()) { Text("Fast test · 15 sec active / 30 sec rest") }
+            Text("Modify timer", style = MaterialTheme.typography.titleMedium)
+            Text("Want to set a cycle of your own? Change timer here.", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(activeText, { activeText = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Active seconds") }, singleLine = true)
                 OutlinedTextField(restText, { restText = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Rest seconds") }, singleLine = true)
             }
-            OutlinedButton(onClick = { val a = activeText.toLongOrNull(); val r = restText.toLongOrNull(); if (a != null && r != null && a > 0 && r > 0) scope.launch { val c = RhythmConfig(a * 1000, r * 1000, config.gracePeriodMs, config.overrideHoldDurationMs); AppDefaults.overrideForDebug(c.activeLimitMs, c.restDurationMs, c.gracePeriodMs, c.overrideHoldDurationMs); preferences.saveRhythmConfig(c); message = "Test timers applied" } else message = "Enter positive second values" }, Modifier.fillMaxWidth()) { Text("Apply timer pair") }
-            OutlinedButton(onClick = { scope.launch { AppDefaults.resetToDefaults(); preferences.saveRhythmConfig(RhythmConfig.PRODUCTION); message = "Production 45 / 23 restored" } }, Modifier.fillMaxWidth()) { Text("Reset to production · 45 min / 23 min") }
-            OutlinedButton(onClick = { if (PermissionHelper.hasOverlayPermission(context)) { if (!AppMonitorService.triggerRestNow(context)) message = "Start monitoring first" } else message = "Grant Display over other apps in Home permission health" }, Modifier.fillMaxWidth()) { Text("Trigger rest overlay now") }
-            OutlinedButton(onClick = { scope.launch { db.selectedAppDao().upsert(SelectedAppEntity(AppDefaults.YOUTUBE_PACKAGE_NAME, "YouTube", true, System.currentTimeMillis())); message = "YouTube added to tracked apps" } }, Modifier.fillMaxWidth()) { Text("Add YouTube to tracked apps") }
-            OutlinedButton(onClick = { scope.launch { val dayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(); db.accountabilityEventDao().clearDebugEventsSince(dayStart); message = "Today’s Xenith debug events cleared; usage history kept" } }, Modifier.fillMaxWidth()) { Text("Clear today’s test logs") }
+            OutlinedButton(onClick = { val a = activeText.toLongOrNull(); val r = restText.toLongOrNull(); if (a != null && r != null && a > 0 && r > 0) scope.launch { val c = RhythmConfig(a * 1000, r * 1000, config.gracePeriodMs, config.overrideHoldDurationMs); AppDefaults.overrideForDebug(c.activeLimitMs, c.restDurationMs, c.gracePeriodMs, c.overrideHoldDurationMs); preferences.saveRhythmConfig(c); message = "Timer pair applied" } else message = "Enter positive second values" }, Modifier.fillMaxWidth()) { Text("Apply timer pair") }
         } }
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
     }
