@@ -22,6 +22,9 @@ interface AppUsageSessionDao {
     @Query("SELECT * FROM app_usage_sessions WHERE dateKey = :dateKey ORDER BY startTimeMs ASC")
     suspend fun getByDate(dateKey: String): List<AppUsageSessionEntity>
 
+    @Query("SELECT DISTINCT dateKey FROM app_usage_sessions ORDER BY dateKey DESC LIMIT 365")
+    suspend fun getRecentDateKeys(): List<String>
+
     @Query("DELETE FROM app_usage_sessions WHERE endTimeMs < :cutoffWallMs")
     suspend fun deleteOlderThan(cutoffWallMs: Long): Int
 }

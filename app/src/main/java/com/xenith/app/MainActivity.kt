@@ -61,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -70,9 +71,9 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.xenith.app.data.local.XenithDatabase
 import com.xenith.app.data.local.SelectedAppEntity
-import com.xenith.app.data.local.AccountabilityEventEntity
-import com.xenith.app.data.local.LocalSocialRepository
-import com.xenith.app.data.local.SocialGroup
+import com.xenith.app.data.local.CommunitySnapshot
+import com.xenith.app.data.local.CommunityStats
+import com.xenith.app.data.local.SupabaseCommunityRepository
 import com.xenith.app.data.local.XenithPreferences
 import com.xenith.app.domain.ContinuousSessionStateMachine
 import com.xenith.app.domain.HabitScoreCalculator
@@ -956,35 +957,103 @@ private fun AppsScreen() {
 private fun SocialScreen() {
     val context = LocalContext.current
     val db = remember(context) { XenithDatabase.getInstance(context) }
-    val repository = remember(db) { LocalSocialRepository(db) }
+    val repository = remember(context, db) { SupabaseCommunityRepository(context, db) }
     val scope = rememberCoroutineScope()
-    var seeded by remember { mutableStateOf(false) }
-    var events by remember { mutableStateOf<List<AccountabilityEventEntity>>(emptyList()) }
-    var groups by remember { mutableStateOf<List<SocialGroup>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        groups = repository.loadGroups()
-        db.accountabilityEventDao().observeRecent(20).collect { events = it }
+    var snapshot by remember { mutableStateOf<CommunitySnapshot?>(null) }
+    var displayName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var friendCode by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    suspend fun refresh() { snapshot = repository.loadSnapshot() }
+    suspend fun perform(action: suspend () -> Unit) {
+        busy = true
+        message = ""
+        try { action() } catch (error: Exception) { message = error.message ?: "Something went wrong. Please try again." }
+        finally { busy = false }
+    }
+
+    LaunchedEffect(repository) {
+        perform {
+            if (repository.restoreSession() != null) refresh()
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Social rhythm", style = MaterialTheme.typography.headlineSmall)
-        Text("Local sample leaderboard · stored on this device", style = MaterialTheme.typography.bodyMedium)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                groups.forEach { group ->
-                    Text("${group.name} · this week", style = MaterialTheme.typography.titleMedium)
-                    group.friends.forEachIndexed { i, friend -> Text("${i + 1}.  ${friend.name} · ${friend.habitScore} · ${friend.streakDays} day streak") }
+        Text("Xenith Community", style = MaterialTheme.typography.headlineSmall)
+        Text("Connect by Xenith ID and share your rhythm stats after accepting a request.", style = MaterialTheme.typography.bodyMedium)
+        if (snapshot == null) {
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Create your account or sign in", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(displayName, { displayName = it }, Modifier.fillMaxWidth(), label = { Text("Name (for new account)") }, singleLine = true)
+                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
+                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !busy, onClick = { scope.launch { perform {
+                        val signedIn = repository.signUp(email, password, displayName)
+                        if (signedIn) refresh() else message = "Account created. Check your email to verify it, then sign in."
+                    } } }) { Text("Create account") }
+                    OutlinedButton(enabled = !busy, onClick = { scope.launch { perform { repository.signIn(email, password); password = ""; refresh() } } }) { Text("Sign in") }
                 }
-                if (!seeded) TextButton(onClick = {
-                    seeded = true
-                    scope.launch { repository.addDemoData() }
-                }) { Text("Add local demo data") }
-            }
+            } }
+        } else {
+            val current = snapshot!!
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your Xenith ID", style = MaterialTheme.typography.titleMedium)
+                Text(current.me.friendCode, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Share this ID with someone you want to connect with.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Xenith ID", current.me.friendCode))
+                        message = "Xenith ID copied."
+                    }) { Text("Copy ID") }
+                    TextButton(enabled = !busy, onClick = { scope.launch { perform { repository.signOut(); snapshot = null; password = "" } } }) { Text("Sign out") }
+                }
+            } }
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Connect with a friend", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(friendCode, { friendCode = it.uppercase().take(10) }, Modifier.weight(1f), label = { Text("Their Xenith ID") }, singleLine = true)
+                    Button(enabled = !busy && friendCode.length == 10, onClick = { scope.launch { perform { repository.sendRequest(friendCode); friendCode = ""; refresh(); message = "Connection request sent." } } }) { Text("Connect") }
+                }
+                current.outgoing.forEach { Text("Request sent to ${it.other.displayName} · waiting for acceptance", style = MaterialTheme.typography.bodySmall) }
+            } }
+            if (current.incoming.isNotEmpty()) Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Connection requests", style = MaterialTheme.typography.titleMedium)
+                current.incoming.forEach { request ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${request.other.displayName} wants to connect", Modifier.weight(1f))
+                        TextButton(enabled = !busy, onClick = { scope.launch { perform { repository.respond(request.request.id, true); refresh() } } }) { Text("Accept") }
+                        TextButton(enabled = !busy, onClick = { scope.launch { perform { repository.respond(request.request.id, false); refresh() } } }) { Text("Decline") }
+                    }
+                }
+            } }
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your consistency", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(enabled = !busy, onClick = { scope.launch { perform { refresh() } } }) { Text("Refresh") }
+                }
+                CommunityStatsLine(current.myStats)
+            } }
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your connections", style = MaterialTheme.typography.titleMedium)
+                if (current.friends.isEmpty()) Text("Accepted connections will appear here. Their statistics stay private until a request is accepted.", style = MaterialTheme.typography.bodySmall)
+                current.friends.forEach { friend ->
+                    Text(friend.profile.displayName, style = MaterialTheme.typography.titleSmall)
+                    CommunityStatsLine(friend.stats)
+                }
+            } }
         }
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
-            Text("Recent activity", style = MaterialTheme.typography.titleMedium)
-            if (events.isEmpty()) Text("No activity recorded yet.") else events.take(10).forEach { event -> Text("${event.eventType.replace('_', ' ')}${event.detail?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
-        } }
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+private fun CommunityStatsLine(stats: CommunityStats) {
+    Text("Habit score ${stats.habitScore} · ${stats.currentStreak} day streak", style = MaterialTheme.typography.bodyMedium)
+    Text("Today: ${stats.screenTimeMinutes} min screen time · ${stats.completedBreaks} breaks · ${stats.overridesUsed} overrides", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
