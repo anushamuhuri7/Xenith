@@ -832,6 +832,11 @@ private fun HomeDashboardScreen() {
     var timerTick by remember { mutableStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current
     val today = remember { java.time.LocalDate.now().toString() }
+    LaunchedEffect(enabled) {
+        // Android can stop a foreground service during app updates or process recreation while
+        // the persisted preference remains enabled. Re-start it as soon as Xenith is opened.
+        if (enabled) AppMonitorService.start(context)
+    }
     LaunchedEffect(Unit) {
         while (true) {
             timerTick++
