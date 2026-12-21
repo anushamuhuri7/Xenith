@@ -10,10 +10,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.xenith.app.domain.SessionSnapshot
 import com.xenith.app.domain.SessionState
+import com.xenith.app.domain.RhythmConfig
 import com.xenith.app.domain.UsageEventParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val Context.xenithDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "xenith_preferences",
@@ -44,6 +46,12 @@ class XenithPreferences(private val context: Context) {
         val LAST_WALL_TIME_MS = longPreferencesKey("last_wall_time_ms")
         val IS_SCREEN_ON = booleanPreferencesKey("is_screen_on")
         val IS_PAUSED = booleanPreferencesKey("is_paused")
+        val ACTIVE_LIMIT_MS = longPreferencesKey("rhythm_active_limit_ms")
+        val REST_DURATION_MS = longPreferencesKey("rhythm_rest_duration_ms")
+        val GRACE_PERIOD_MS = longPreferencesKey("rhythm_grace_period_ms")
+        val OVERRIDE_HOLD_MS = longPreferencesKey("rhythm_override_hold_ms")
+        val SLEEP_START_MINUTE = longPreferencesKey("sleep_start_minute")
+        val SLEEP_END_MINUTE = longPreferencesKey("sleep_end_minute")
 
         val LAST_USAGE_QUERY_WALL_MS = longPreferencesKey("last_usage_query_wall_ms")
         val CARRYOVER_PACKAGE = stringPreferencesKey("carryover_package")
@@ -52,6 +60,57 @@ class XenithPreferences(private val context: Context) {
 
     val monitoringEnabledFlow: Flow<Boolean> = context.xenithDataStore.data.map { prefs ->
         prefs[Keys.MONITORING_ENABLED] ?: false
+    }
+
+    val rhythmConfigFlow: Flow<RhythmConfig> = context.xenithDataStore.data.map { prefs ->
+        RhythmConfig(
+            activeLimitMs = prefs[Keys.ACTIVE_LIMIT_MS] ?: RhythmConfig.DEFAULT_ACTIVE_LIMIT_MS,
+            restDurationMs = prefs[Keys.REST_DURATION_MS] ?: RhythmConfig.DEFAULT_REST_DURATION_MS,
+            gracePeriodMs = prefs[Keys.GRACE_PERIOD_MS] ?: RhythmConfig.DEFAULT_GRACE_PERIOD_MS,
+            overrideHoldDurationMs = prefs[Keys.OVERRIDE_HOLD_MS] ?: RhythmConfig.DEFAULT_OVERRIDE_HOLD_MS,
+        )
+    }.distinctUntilChanged()
+
+    val sessionSnapshotFlow: Flow<SessionSnapshot> = context.xenithDataStore.data.map { prefs ->
+        SessionSnapshot(
+            state = prefs[Keys.SESSION_STATE]?.let { runCatching { SessionState.valueOf(it) }.getOrNull() } ?: SessionState.IDLE,
+            activePackage = prefs[Keys.ACTIVE_PACKAGE],
+            activeAccumulatedMs = prefs[Keys.ACTIVE_ACCUMULATED_MS] ?: 0L,
+            activeSegmentStartElapsedMs = prefs[Keys.ACTIVE_SEGMENT_START_ELAPSED_MS],
+            activeSegmentStartWallMs = prefs[Keys.ACTIVE_SEGMENT_START_WALL_MS],
+            pauseStartElapsedMs = prefs[Keys.PAUSE_START_ELAPSED_MS],
+            pauseStartWallMs = prefs[Keys.PAUSE_START_WALL_MS],
+            restStartElapsedMs = prefs[Keys.REST_START_ELAPSED_MS],
+            restStartWallMs = prefs[Keys.REST_START_WALL_MS],
+            restEndsAtElapsedMs = prefs[Keys.REST_ENDS_AT_ELAPSED_MS],
+            restEndsAtWallMs = prefs[Keys.REST_ENDS_AT_WALL_MS],
+            lastElapsedRealtimeMs = prefs[Keys.LAST_ELAPSED_REALTIME_MS],
+            lastWallTimeMs = prefs[Keys.LAST_WALL_TIME_MS],
+            isScreenOn = prefs[Keys.IS_SCREEN_ON] ?: true,
+            isPaused = prefs[Keys.IS_PAUSED] ?: false,
+        )
+    }.distinctUntilChanged()
+
+    suspend fun saveRhythmConfig(config: RhythmConfig) {
+        context.xenithDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_LIMIT_MS] = config.activeLimitMs
+            prefs[Keys.REST_DURATION_MS] = config.restDurationMs
+            prefs[Keys.GRACE_PERIOD_MS] = config.gracePeriodMs
+            prefs[Keys.OVERRIDE_HOLD_MS] = config.overrideHoldDurationMs
+        }
+    }
+
+    suspend fun saveSleepSchedule(startMinute: Int, endMinute: Int) {
+        context.xenithDataStore.edit { prefs ->
+            prefs[Keys.SLEEP_START_MINUTE] = startMinute.coerceIn(0, 1439).toLong()
+            prefs[Keys.SLEEP_END_MINUTE] = endMinute.coerceIn(0, 1439).toLong()
+        }
+    }
+
+    suspend fun loadSleepSchedule(): Pair<Int, Int> {
+        val prefs = context.xenithDataStore.data.first()
+        return (prefs[Keys.SLEEP_START_MINUTE]?.toInt() ?: 23 * 60) to
+            (prefs[Keys.SLEEP_END_MINUTE]?.toInt() ?: 7 * 60)
     }
 
     suspend fun setMonitoringEnabled(enabled: Boolean) {

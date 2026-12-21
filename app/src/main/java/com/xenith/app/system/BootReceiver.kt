@@ -45,7 +45,7 @@ class BootReceiver : BroadcastReceiver() {
                 }
 
                 val stateMachine = ContinuousSessionStateMachine(
-                    config = AppDefaults.currentRhythmConfig,
+                    initialConfig = AppDefaults.currentRhythmConfig,
                     initialSnapshot = runtime.snapshot,
                 )
 

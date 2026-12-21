@@ -25,6 +25,7 @@ import com.xenith.app.domain.AccountabilityEventType
 import com.xenith.app.domain.ContinuousSessionStateMachine
 import com.xenith.app.domain.DomainEvent
 import com.xenith.app.domain.SessionState
+import com.xenith.app.domain.RhythmConfig
 import com.xenith.app.domain.SleepAdherenceCalculator
 import com.xenith.app.domain.TamperDetector
 import com.xenith.app.ui.mascot.MascotFormatter
@@ -37,6 +38,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 /**
  * Foreground monitoring service driving Xenith's continuous session state machine with
@@ -56,6 +58,8 @@ class AppMonitorService : Service() {
     private var lastTickWallMs: Long = 0L
     private var lastUsagePollElapsedMs: Long = 0L
     private var lastNotifiedStatus: String = ""
+    @Volatile private var pendingTriggerRest = false
+    @Volatile private var pendingConfig: RhythmConfig? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -115,20 +119,53 @@ class AppMonitorService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.action == ACTION_TRIGGER_REST && ::stateMachine.isInitialized) {
+            serviceScope.launch {
+                val elapsed = SystemClock.elapsedRealtime()
+                val wall = System.currentTimeMillis()
+                stateMachine.triggerRestNow(elapsed, wall)
+                val events = stateMachine.drainEvents()
+                handleOverlaySync(events, elapsed)
+                persistStateAndEvents(events)
+                updateNotification(elapsed)
+            }
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_TRIGGER_REST) {
+            pendingTriggerRest = true
+            if (monitorJob?.isActive == true) return START_STICKY
+        }
+
         startForegroundCompat(buildNotification(getString(R.string.notification_status_starting)))
 
         if (monitorJob?.isActive != true) {
             monitorJob = serviceScope.launch {
                 preferences.setMonitoringEnabled(true)
                 val runtime = preferences.loadRuntimeState()
+                val storedConfig = preferences.rhythmConfigFlow.first()
+                AppDefaults.hydratePersistedConfig(storedConfig.takeUnless { it.isProductionDefault })
                 stateMachine = ContinuousSessionStateMachine(
-                    config = AppDefaults.currentRhythmConfig,
+                    initialConfig = AppDefaults.currentRhythmConfig,
                     initialSnapshot = runtime.snapshot,
                 )
+                if (intent?.action == ACTION_TRIGGER_REST || pendingTriggerRest) {
+                    pendingTriggerRest = false
+                    stateMachine.triggerRestNow(SystemClock.elapsedRealtime(), System.currentTimeMillis())
+                    val events = stateMachine.drainEvents()
+                    handleOverlaySync(events, SystemClock.elapsedRealtime())
+                    persistStateAndEvents(events)
+                }
 
                 lastTickElapsedMs = SystemClock.elapsedRealtime()
                 lastTickWallMs = System.currentTimeMillis()
                 lastUsagePollElapsedMs = 0L
+
+                serviceScope.launch {
+                    preferences.rhythmConfigFlow.collect { nextConfig ->
+                        AppDefaults.hydratePersistedConfig(nextConfig.takeUnless { it.isProductionDefault })
+                        pendingConfig = nextConfig
+                    }
+                }
 
                 runMonitorLoop()
             }
@@ -151,6 +188,10 @@ class AppMonitorService : Service() {
         while (serviceScope.isActive) {
             val nowElapsed = SystemClock.elapsedRealtime()
             val nowWall = System.currentTimeMillis()
+            pendingConfig?.let { nextConfig ->
+                pendingConfig = null
+                stateMachine.updateConfig(nextConfig, nowElapsed, nowWall)
+            }
             val elapsedDelta = (nowElapsed - lastTickElapsedMs).coerceAtLeast(0L)
 
             // Guard against wall-clock tampering or unexpected monotonic resets.
@@ -196,6 +237,7 @@ class AppMonitorService : Service() {
             }
 
             // Evaluate active sleep window from Room (falling back to AppDefaults if none configured).
+            val schedule = preferences.loadSleepSchedule()
             val sleepWindows = database.sleepWindowDao().getEnabled()
             val inSleepWindow = if (sleepWindows.isNotEmpty()) {
                 sleepWindows.any { win ->
@@ -211,8 +253,8 @@ class AppMonitorService : Service() {
                 SleepAdherenceCalculator.isInsideWindow(
                     wallTimeMs = nowWall,
                     window = SleepAdherenceCalculator.TargetSleepWindow(
-                        startMinuteOfDay = AppDefaults.DEFAULT_SLEEP_START_MINUTE_OF_DAY,
-                        endMinuteOfDay = AppDefaults.DEFAULT_SLEEP_END_MINUTE_OF_DAY,
+                        startMinuteOfDay = schedule.first,
+                        endMinuteOfDay = schedule.second,
                     ),
                 )
             }
@@ -240,6 +282,7 @@ class AppMonitorService : Service() {
         val restTotalMs = AppDefaults.restDurationMs
 
         if (events.any { it.type == AccountabilityEventType.REST_ENFORCED_STARTED }) {
+            if (!PermissionHelper.hasOverlayPermission(this)) return
             overlayController.show(
                 initialState = MascotState.REST_ENTER,
                 remainingMs = snapshot.remainingRestMs(nowElapsed),
@@ -250,6 +293,7 @@ class AppMonitorService : Service() {
         }
 
         if (events.any { it.type == AccountabilityEventType.SLEEP_LOCK_ENTERED }) {
+            if (!PermissionHelper.hasOverlayPermission(this)) return
             overlayController.show(
                 initialState = MascotState.SLEEP,
                 remainingMs = 0L,
@@ -396,6 +440,7 @@ class AppMonitorService : Service() {
 
         const val ACTION_START = "com.xenith.app.action.START_MONITOR"
         const val ACTION_STOP = "com.xenith.app.action.STOP_MONITOR"
+        const val ACTION_TRIGGER_REST = "com.xenith.app.action.TRIGGER_REST"
 
         fun start(context: Context): Boolean {
             val intent = Intent(context, AppMonitorService::class.java).setAction(ACTION_START)
@@ -418,5 +463,12 @@ class AppMonitorService : Service() {
             val intent = Intent(context, AppMonitorService::class.java).setAction(ACTION_STOP)
             runCatching { context.startService(intent) }
         }
+
+        fun triggerRestNow(context: Context): Boolean = try {
+            val intent = Intent(context, AppMonitorService::class.java).setAction(ACTION_TRIGGER_REST)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+            true
+        } catch (_: RuntimeException) { false }
     }
 }

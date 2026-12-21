@@ -13,13 +13,88 @@ package com.xenith.app.domain
  * - Emergency override logs [AccountabilityEventType.EMERGENCY_OVERRIDE_USED] and ends rest.
  */
 class ContinuousSessionStateMachine(
-    private val config: RhythmConfig = RhythmConfig(),
+    initialConfig: RhythmConfig = RhythmConfig(),
     initialSnapshot: SessionSnapshot = SessionSnapshot(),
 ) {
+    var config: RhythmConfig = initialConfig
+        private set
+
     var snapshot: SessionSnapshot = initialSnapshot
         private set
 
     private val pendingEvents = mutableListOf<DomainEvent>()
+
+    /**
+     * Updates the active [RhythmConfig] immediately for a live state machine.
+     * - While [SessionState.TRACKING_ACTIVE], enters rest immediately if accumulated time
+     *   already meets the new active limit.
+     * - While [SessionState.REST_ENFORCED], re-anchors the remaining rest end timestamp using
+     *   the new rest duration (completing immediately if already elapsed).
+     */
+    fun updateConfig(
+        newConfig: RhythmConfig,
+        elapsedRealtimeMs: Long,
+        wallTimeMs: Long,
+    ): SessionSnapshot {
+        if (config == newConfig) return snapshot
+        config = newConfig
+
+        when (snapshot.state) {
+            SessionState.TRACKING_ACTIVE -> {
+                val accumulated = snapshot.currentActiveElapsedMs(elapsedRealtimeMs)
+                if (accumulated >= config.activeLimitMs) {
+                    enterRestEnforced(elapsedRealtimeMs, wallTimeMs, snapshot.activePackage)
+                } else {
+                    snapshot = snapshot.copy(
+                        lastElapsedRealtimeMs = elapsedRealtimeMs,
+                        lastWallTimeMs = wallTimeMs,
+                    )
+                }
+            }
+
+            SessionState.REST_ENFORCED -> {
+                val restStartElapsed = snapshot.restStartElapsedMs ?: elapsedRealtimeMs
+                val restStartWall = snapshot.restStartWallMs ?: wallTimeMs
+                val newEndElapsed = restStartElapsed + config.restDurationMs
+                val newEndWall = restStartWall + config.restDurationMs
+                snapshot = snapshot.copy(
+                    restEndsAtElapsedMs = newEndElapsed,
+                    restEndsAtWallMs = newEndWall,
+                    lastElapsedRealtimeMs = elapsedRealtimeMs,
+                    lastWallTimeMs = wallTimeMs,
+                )
+                onTick(elapsedRealtimeMs, wallTimeMs)
+            }
+
+            SessionState.IDLE,
+            SessionState.SLEEP_WINDOW_LOCKED -> {
+                snapshot = snapshot.copy(
+                    lastElapsedRealtimeMs = elapsedRealtimeMs,
+                    lastWallTimeMs = wallTimeMs,
+                )
+            }
+        }
+        return snapshot
+    }
+
+    /**
+     * Explicitly transitions the state machine into [SessionState.REST_ENFORCED] immediately
+     * (used by Debug Controls to test the real end-to-end rest enforcement flow).
+     */
+    fun triggerRestNow(
+        elapsedRealtimeMs: Long,
+        wallTimeMs: Long,
+        packageName: String? = snapshot.activePackage,
+    ): SessionSnapshot {
+        enterRestEnforced(elapsedRealtimeMs, wallTimeMs, packageName)
+        val lastIndex = pendingEvents.lastIndex
+        if (lastIndex >= 0) {
+            pendingEvents[lastIndex] = pendingEvents[lastIndex].copy(
+                detail = "debug_test:manual_rest_trigger",
+            )
+        }
+        return snapshot
+    }
 
     /**
      * Drains all domain events generated since the previous call.

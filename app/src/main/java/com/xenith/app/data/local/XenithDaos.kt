@@ -102,6 +102,9 @@ interface AccountabilityEventDao {
             "WHERE eventType = :eventType AND wallTimeMs >= :sinceWallMs",
     )
     suspend fun countSince(eventType: String, sinceWallMs: Long): Int
+
+    @Query("DELETE FROM accountability_events WHERE wallTimeMs >= :sinceWallMs AND (eventType LIKE 'DEMO_%' OR detail LIKE 'debug_test%')")
+    suspend fun clearDebugEventsSince(sinceWallMs: Long): Int
 }
 
 @Dao

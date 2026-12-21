@@ -17,6 +17,12 @@ data class RhythmConfig(
         require(overrideHoldDurationMs > 0L) { "overrideHoldDurationMs must be positive" }
     }
 
+    val isProductionDefault: Boolean
+        get() = activeLimitMs == DEFAULT_ACTIVE_LIMIT_MS &&
+            restDurationMs == DEFAULT_REST_DURATION_MS &&
+            gracePeriodMs == DEFAULT_GRACE_PERIOD_MS &&
+            overrideHoldDurationMs == DEFAULT_OVERRIDE_HOLD_MS
+
     companion object {
         const val DEFAULT_ACTIVE_LIMIT_MINUTES: Long = 45L
         const val DEFAULT_REST_DURATION_MINUTES: Long = 23L
@@ -27,6 +33,18 @@ data class RhythmConfig(
         const val DEFAULT_REST_DURATION_MS: Long = DEFAULT_REST_DURATION_MINUTES * 60_000L
         const val DEFAULT_GRACE_PERIOD_MS: Long = DEFAULT_GRACE_PERIOD_SECONDS * 1_000L
         const val DEFAULT_OVERRIDE_HOLD_MS: Long = DEFAULT_OVERRIDE_HOLD_SECONDS * 1_000L
+
+        const val FAST_TEST_ACTIVE_MS: Long = 15_000L
+        const val FAST_TEST_REST_MS: Long = 30_000L
+        const val FAST_TEST_GRACE_MS: Long = 5_000L
+
+        val PRODUCTION = RhythmConfig()
+        val FAST_TEST = RhythmConfig(
+            activeLimitMs = FAST_TEST_ACTIVE_MS,
+            restDurationMs = FAST_TEST_REST_MS,
+            gracePeriodMs = FAST_TEST_GRACE_MS,
+            overrideHoldDurationMs = DEFAULT_OVERRIDE_HOLD_MS,
+        )
     }
 }
 
