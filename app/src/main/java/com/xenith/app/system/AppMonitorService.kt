@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -202,13 +203,13 @@ class AppMonitorService : Service() {
                 currentElapsedMs = nowElapsed,
             )
             if (tamperSignals.isNotEmpty()) {
-                for (signal in tamperSignals) {
+                for ((type, _, _, _, driftMs, _) in tamperSignals) {
                     logAccountabilityEvent(
                         DomainEvent(
                             type = AccountabilityEventType.TAMPER_DETECTED,
                             wallTimeMs = nowWall,
                             elapsedRealtimeMs = nowElapsed,
-                            detail = "${signal.type.name}:drift_ms=${signal.driftMs}",
+                            detail = "${type.name}:drift_ms=$driftMs",
                         ),
                     )
                 }
@@ -273,7 +274,7 @@ class AppMonitorService : Service() {
             lastTickElapsedMs = nowElapsed
             lastTickWallMs = nowWall
 
-            delay(TICK_INTERVAL_MS)
+            delay(1.seconds)
         }
     }
 
@@ -374,7 +375,7 @@ class AppMonitorService : Service() {
 
         if (statusText == lastNotifiedStatus) return
         lastNotifiedStatus = statusText
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, buildNotification(statusText))
     }
 
@@ -418,24 +419,21 @@ class AppMonitorService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = getString(R.string.notification_channel_description)
-                setShowBadge(false)
-            }
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.notification_channel_description)
+            setShowBadge(false)
         }
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
     }
 
     companion object {
         private const val CHANNEL_ID = "xenith_monitor_channel"
         private const val NOTIFICATION_ID = 4523
-        private const val TICK_INTERVAL_MS = 1_000L
         private const val USAGE_POLL_INTERVAL_MS = 4_000L
 
         const val ACTION_START = "com.xenith.app.action.START_MONITOR"
@@ -445,11 +443,7 @@ class AppMonitorService : Service() {
         fun start(context: Context): Boolean {
             val intent = Intent(context, AppMonitorService::class.java).setAction(ACTION_START)
             return try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
                 true
             } catch (_: IllegalStateException) {
                 // Covers ForegroundServiceStartNotAllowedException on API 31+
@@ -466,8 +460,7 @@ class AppMonitorService : Service() {
 
         fun triggerRestNow(context: Context): Boolean = try {
             val intent = Intent(context, AppMonitorService::class.java).setAction(ACTION_TRIGGER_REST)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-            else context.startService(intent)
+            context.startForegroundService(intent)
             true
         } catch (_: RuntimeException) { false }
     }

@@ -1,7 +1,6 @@
 package com.xenith.app.data.local
 
 import com.xenith.app.BuildConfig
-import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 

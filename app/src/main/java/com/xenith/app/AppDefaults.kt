@@ -2,8 +2,6 @@ package com.xenith.app
 
 import com.xenith.app.domain.RhythmConfig
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Single runtime configuration source for Xenith's 45/23 Rhythm.
@@ -15,11 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
  * to run fast tests without changing source code.
  */
 object AppDefaults {
-    const val DEFAULT_ACTIVE_MINUTES: Long = RhythmConfig.DEFAULT_ACTIVE_LIMIT_MINUTES
-    const val DEFAULT_REST_MINUTES: Long = RhythmConfig.DEFAULT_REST_DURATION_MINUTES
-    const val DEFAULT_GRACE_SECONDS: Long = RhythmConfig.DEFAULT_GRACE_PERIOD_SECONDS
-    const val DEFAULT_OVERRIDE_HOLD_SECONDS: Long = RhythmConfig.DEFAULT_OVERRIDE_HOLD_SECONDS
-
     const val DEFAULT_SLEEP_START_MINUTE_OF_DAY: Int = 23 * 60 // 23:00
     const val DEFAULT_SLEEP_END_MINUTE_OF_DAY: Int = 7 * 60 // 07:00
     const val YOUTUBE_PACKAGE_NAME: String = "com.google.android.youtube"
@@ -27,16 +20,11 @@ object AppDefaults {
     private val canonicalConfig: RhythmConfig = RhythmConfig.PRODUCTION
 
     private val _configFlow = MutableStateFlow(canonicalConfig)
-    val configFlow: StateFlow<RhythmConfig> = _configFlow.asStateFlow()
-
     val currentRhythmConfig: RhythmConfig
         get() = if (BuildConfig.DEBUG) _configFlow.value else canonicalConfig
 
-    val activeLimitMs: Long get() = currentRhythmConfig.activeLimitMs
     val restDurationMs: Long get() = currentRhythmConfig.restDurationMs
-    val gracePeriodMs: Long get() = currentRhythmConfig.gracePeriodMs
     val overrideHoldDurationMs: Long get() = currentRhythmConfig.overrideHoldDurationMs
-    val isTestConfigActive: Boolean get() = !currentRhythmConfig.isProductionDefault
 
     /**
      * Applies temporary rhythm overrides in debug builds only.

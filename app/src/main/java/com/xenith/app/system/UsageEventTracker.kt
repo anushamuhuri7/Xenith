@@ -46,7 +46,7 @@ class UsageEventTracker(
         if (!PermissionHelper.hasUsageStatsPermission(context)) {
             return UsagePollSummary(null, 0, false)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && userManager?.isUserUnlocked == false) {
+        if (userManager?.isUserUnlocked == false) {
             return UsagePollSummary(null, 0, false)
         }
 
@@ -155,12 +155,6 @@ class UsageEventTracker(
     ): List<UsageEventParser.RawUsageEvent> {
         val usageEvents: UsageEvents? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             val query = UsageEventsQuery.Builder(beginTimeMs, endTimeMs)
-                .setEventTypes(
-                    UsageEventParser.EVENT_ACTIVITY_RESUMED,
-                    UsageEventParser.EVENT_ACTIVITY_PAUSED,
-                    UsageEventParser.EVENT_ACTIVITY_STOPPED,
-                    UsageEventParser.EVENT_DEVICE_SHUTDOWN,
-                )
                 .build()
             manager.queryEvents(query)
         } else {
