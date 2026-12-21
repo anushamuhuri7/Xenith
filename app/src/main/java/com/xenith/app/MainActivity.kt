@@ -850,8 +850,17 @@ private fun HomeDashboardScreen() {
         SessionState.IDLE -> if (enabled) "Monitoring · waiting for a selected app" else "Idle"
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("45/23 Rhythm", style = MaterialTheme.typography.headlineMedium)
-        Text("Your focus rhythm, at a glance", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            XenithMascot(state = if (snapshot.state == SessionState.SLEEP_WINDOW_LOCKED) MascotState.SLEEP else MascotState.REST_IDLE, modifier = Modifier.size(72.dp))
+            Column {
+                Text("Xenith", style = MaterialTheme.typography.headlineMedium)
+                Text("Your focus rhythm, at a glance", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stateLabel, style = MaterialTheme.typography.titleLarge)
@@ -865,12 +874,12 @@ private fun HomeDashboardScreen() {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("Active today", MascotFormatter.formatDurationCompact(totals.first), Modifier.weight(1f))
-            MetricCard("Rest sessions", totals.second.toString(), Modifier.weight(1f))
+            MetricCard("Screen time today", MascotFormatter.formatDurationCompact(totals.first), Modifier.weight(1f))
+            MetricCard("Breaks completed", totals.second.toString(), Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricCard("Habit score", "${HabitScoreCalculator.calculate(HabitScoreCalculator.DailyInput(completedRests = totals.second, emergencyOverrides = totals.third)).totalScore}", Modifier.weight(1f))
-            MetricCard("Overrides", totals.third.toString(), Modifier.weight(1f))
+            MetricCard("Times broken", totals.third.toString(), Modifier.weight(1f))
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
