@@ -4,9 +4,11 @@ Xenith is an Android focus and wellbeing app built around a simple **45 / 23 Rhy
 
 ## Screenshots
 
-| Home dashboard | Settings and timer pair |
+| Home dashboard | Apps you can track |
 | --- | --- |
-| ![Xenith home dashboard](website/assets/screenshots/xenith-home.png) | ![Xenith settings with the Modify timer card](website/assets/screenshots/xenith-settings.png) |
+| ![Xenith home dashboard with focus rhythm and daily stats](website/assets/screenshots/xenith-home.png) | ![Xenith app selection screen](website/assets/screenshots/xenith-apps.png) |
+| Settings and timer pair | Social connections and consistency |
+| ![Xenith settings with the Modify timer card](website/assets/screenshots/xenith-settings.png) | ![Xenith Social screen with community features](website/assets/screenshots/xenith-community.png) |
 
 ## What Xenith does
 
