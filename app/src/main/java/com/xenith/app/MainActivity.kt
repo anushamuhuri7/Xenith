@@ -74,6 +74,7 @@ import com.xenith.app.data.local.SelectedAppEntity
 import com.xenith.app.data.local.CommunitySnapshot
 import com.xenith.app.data.local.CommunityStats
 import com.xenith.app.data.local.SupabaseCommunityRepository
+import com.xenith.app.data.local.XenithSupabase
 import com.xenith.app.data.local.XenithPreferences
 import com.xenith.app.domain.ContinuousSessionStateMachine
 import com.xenith.app.domain.HabitScoreCalculator
@@ -94,11 +95,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        XenithSupabase.handleAuthDeepLink(intent)
         setContent {
             XenithTheme {
                 XenithNavigation()
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        XenithSupabase.handleAuthDeepLink(intent)
     }
 }
 
@@ -976,6 +984,11 @@ private fun SocialScreen() {
     }
 
     LaunchedEffect(repository) {
+        launch {
+            XenithSupabase.authCallbackEvents.collect {
+                perform { refresh(); password = "" }
+            }
+        }
         perform {
             if (repository.restoreSession() != null) refresh()
         }
@@ -996,6 +1009,10 @@ private fun SocialScreen() {
                     } } }) { Text("Create account") }
                     OutlinedButton(enabled = !busy, onClick = { scope.launch { perform { repository.signIn(email, password); password = ""; refresh() } } }) { Text("Sign in") }
                 }
+                TextButton(enabled = !busy && email.isNotBlank(), onClick = { scope.launch { perform {
+                    repository.resendSignUpConfirmation(email)
+                    message = "A new confirmation email was sent. Open it on this device to return to Xenith."
+                } } }) { Text("Resend confirmation email") }
             } }
         } else {
             val current = snapshot!!

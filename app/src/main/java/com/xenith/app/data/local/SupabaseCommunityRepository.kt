@@ -3,6 +3,7 @@ package com.xenith.app.data.local
 import android.content.Context
 import com.xenith.app.domain.HabitScoreCalculator
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
@@ -72,7 +73,7 @@ class SupabaseCommunityRepository(context: Context, private val db: XenithDataba
 
     suspend fun signUp(email: String, password: String, displayName: String): Boolean {
         require(displayName.trim().length in 1..40) { "Name must be 1–40 characters." }
-        auth.signUpWith(Email) {
+        auth.signUpWith(Email, redirectUrl = XenithSupabase.AUTH_REDIRECT_URL) {
             this.email = email.trim()
             this.password = password
             data = buildJsonObject { put("display_name", displayName.trim()) }
@@ -87,6 +88,15 @@ class SupabaseCommunityRepository(context: Context, private val db: XenithDataba
             this.password = password
         }
         saveSession(auth.currentSessionOrNull())
+    }
+
+    suspend fun resendSignUpConfirmation(email: String) {
+        require(email.isNotBlank()) { "Enter the email address you registered with." }
+        auth.resendEmail(
+            type = OtpType.Email.SIGNUP,
+            email = email.trim(),
+            redirectUrl = XenithSupabase.AUTH_REDIRECT_URL,
+        )
     }
 
     suspend fun signOut() {
